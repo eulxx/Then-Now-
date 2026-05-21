@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>카카오맵 타임슬립 서비스 - 시간 여행자</title>
+    <!-- 카카오맵 SDK 호출 시 https 프로토콜을 명시하고, 비동기 로드 제어를 위해 autoload=false 옵션을 부여합니다 -->
+    <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=ec64cb1f3c26a11952b05e7a5f82552d&libraries=services&autoload=false"></script>
+    
+    <!-- Tailwind CSS 및 Lucide Icons 사용 (세련된 UI 구성) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    
+    <style>
+        /* 기본 스타일 및 글꼴 설정 */
+        body, html {
+            width: 100%;
+            height: 100%;
+            font-family: 'Malgun Gothic', dotum, sans-serif;
+            overflow: hidden;
+        }
+
+        /* 시대별 지도 및 거리뷰 오버레이 필터 효과 */
+        .map-retro-1970 {
+            filter: grayscale(100%) contrast(120%) sepia(30%);
+        }
+        .map-retro-1990 {
+            filter: sepia(60%) hue-rotate(-10deg) saturate(110%);
+        }
+        .map-retro-2000 {
+            filter: saturate(140%) contrast(95%) brightness(105%);
+        }
+        .map-current {
+            filter: none;
+        }
+
+        /* 부드러운 트랜지션 효과 */
+        .time-transition {
+            transition: all 0.5s ease-in-out;
+        }
+
+        /* 말풍선 커스텀 스타일 */
+        .custom-overlay {
+            position: relative;
+            bottom: 50px;
+            border-radius: 8px;
+            border: 1px solid #ccc;
+            border-bottom: 2px solid #ddd;
+            background: #fff;
+            padding: 10px;
+            box-shadow: 0px 3px 12px rgba(0,0,0,0.2);
+            font-size: 12px;
+            white-space: nowrap;
+        }
+        .custom-overlay::after {
+            content: '';
+            position: absolute;
+            margin-left: -8px;
+            left: 50%;
+            bottom: -8px;
+            width: 0;
+            height: 0;
+            border-left: 8px solid transparent;
+            border-right: 8px solid transparent;
+            border-top: 8px solid #fff;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 flex flex-col h-screen">
+
+    <!-- 상단 타임 캡슐 헤더 & 타임슬립 대시보드 -->
+    <header class="bg-slate-800 border-b border-slate-700 px-6 py-4 flex flex-col md:flex-row justify-between items-center gap-4 z-20 shadow-lg">
+        <div class="flex items-center gap-3">
+            <div class="bg-yellow-400 text-slate-950 p-2.5 rounded-xl shadow-inner animate-pulse">
+                <i class="fa-solid fa-hourglass-half text-xl"></i>
+            </div>
+            <div>
+                <h1 class="text-xl font-black tracking-wider text-yellow-400">타임슬립 KAKAO MAP</h1>
+                <p class="text-xs text-slate-400">우리가 사랑했던 그 시절로 떠나는 지도 여행</p>
+            </div>
+        </div>
+
+        <!-- 타임라인 컨트롤러 (기능 1) -->
+        <div class="flex bg-slate-900 p-1.5 rounded-2xl border border-slate-700 w-full md:w-auto max-w-md justify-between">
+            <button onclick="changeEra('1970')" id="btnEra1970" class="era-btn px-4 py-2 rounded-xl text-sm font-bold transition-all duration-300 text-slate-400 hover:text-white">
+                ⏳ 1970년대
+            </button>
+            <button onclick="changeEra('1990')" id="btnEra1990" class="era-btn px-4 py-2 rounded-xl text-sm font-bold transition-all duration-300 text-slate-400 hover:text-white">
+                📼 1990년대
+            </button>
+            <button onclick="changeEra('2000')" id="btnEra2000" class="era-btn px-4 py-2 rounded-xl text-sm font-bold transition-all duration-300 text-slate-400 hover:text-white">
+                💾 2000년대
+            </button>
+            <button onclick="changeEra('present')" id="btnEraPresent" class="era-btn px-4 py-2 rounded-xl text-sm font-bold transition-all duration-300 bg-yellow-400 text-slate-900 shadow-md">
+                📱 현재
+            </button>
+        </div>
+    </header>
+
+    <!-- 메인 레이아웃 -->
+    <div class="flex flex-1 overflow-hidden relative">
+        
+        <!-- 왼쪽 사이드바 (검색 및 타임캡슐 목록) -->
+        <aside class="w-80 md:w-96 bg-slate-800 flex flex-col border-r border-slate-700 z-10 shadow-2xl shrink-0">
+            <!-- 검색 창 -->
+            <div class="p-4 bg-slate-850 border-b border-slate-700">
+                <form onsubmit="searchPlaces(); return false;" class="flex gap-2">
+                    <div class="relative flex-1">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3 top-3.5 text-slate-400 text-sm"></i>
+                        <input type="text" id="keywordInput" placeholder="추억의 장소를 검색해보세요..." 
+                               class="w-full bg-slate-900 text-slate-100 placeholder-slate-400 pl-9 pr-3 py-2.5 rounded-xl border border-slate-600 focus:outline-none focus:border-yellow-400 text-sm transition-all">
+                    </div>
+                    <button type="submit" class="bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-bold px-4 rounded-xl text-sm transition-colors shadow-md">
+                        검색
+                    </button>
+                </form>
+            </div>
+
+            <!-- 카테고리 탭 (탭 분할 기능) -->
+            <div class="flex border-b border-slate-700 bg-slate-850">
+                <button onclick="switchTab('FD6')" id="tabFood" class="flex-1 py-3 text-center text-sm font-bold border-b-2 border-yellow-400 text-yellow-400 transition-all flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-utensils"></i> 추억 맛집 (음식점)
+                </button>
+                <button onclick="switchTab('AT4')" id="tabPlay" class="flex-1 py-3 text-center text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-gamepad"></i> 청춘 놀이터 (관광)
+                </button>
+            </div>
+
+            <!-- 리스트 컨테이너 (결과 리스트 및 유저 보관 타임캡슐) -->
+            <div class="flex-1 overflow-y-auto p-4 space-y-4">
+                
+                <!-- 현재 타임 슬립 테마 소개 카드 -->
+                <div class="bg-gradient-to-r from-purple-900 to-indigo-950 p-4 rounded-xl border border-purple-800 shadow-md">
+                    <h3 class="text-sm font-bold text-purple-300 flex items-center gap-2">
+                        <span id="infoEraIcon">📱</span> <span id="infoEraTitle">현재 테마 활성화 중</span>
+                    </h3>
+                    <p id="infoEraDesc" class="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                        최신 네비게이션 맵 환경입니다. 상단 연도 버튼을 누르면 그 시절 역사 현장과 유저들의 추억 지도가 열립니다.
+                    </p>
+                </div>
+
+                <!-- 검색 결과 제목 -->
+                <div class="flex justify-between items-center px-1">
+                    <span class="text-xs font-semibold text-slate-400 tracking-wider">검색 결과 목록</span>
+                    <span id="searchCount" class="text-xs bg-slate-700 text-yellow-400 px-2 py-0.5 rounded-full font-bold">0</span>
+                </div>
+
+                <!-- 검색 리스트 데이터 렌더링 영역 -->
+                <div id="resultList" class="space-y-3">
+                    <div class="text-center py-8 text-slate-500 text-sm">
+                        <i class="fa-solid fa-map-location-dot text-3xl mb-2 block text-slate-600"></i>
+                        장소를 검색하거나 카테고리 탭을 클릭해보세요!
+                    </div>
+                </div>
+
+                <hr class="border-slate-700">
+
+                <!-- 나의 캡슐 리스트 (기능 3 데이터 전시) -->
+                <div>
+                    <span class="text-xs font-semibold text-slate-400 tracking-wider px-1 block mb-3">⏱️ 타임머신 지도에 묻힌 타임캡슐</span>
+                    <div id="capsuleList" class="space-y-3">
+                        <!-- 타임캡슐 목록이 동적으로 들어옵니다. -->
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- 오른쪽 메인 콘텐츠 영역 (지도 + 타임슬립 거리뷰 스플릿 레이아웃) -->
+        <main class="flex-1 h-full flex flex-col lg:flex-row relative overflow-hidden">
+            <!-- 1. 카카오 지도 구역 -->
+            <div id="map" class="flex-1 h-full time-transition map-current"></div>
+
+            <!-- 2. 우측 분할 타임슬립 거리뷰 패널 (스플릿 레이아웃 적용) -->
+            <div id="roadviewWrapper" class="w-full lg:w-1/2 h-1/2 lg:h-full border-t lg:border-t-0 lg:border-l border-slate-700 relative hidden flex flex-col bg-slate-950 z-10 transition-all duration-300">
+                <!-- 거리뷰 헤더 인터페이스 -->
+                <div class="bg-slate-800 px-4 py-3 flex justify-between items-center border-b border-slate-700 shrink-0">
+                    <span class="text-xs font-extrabold text-yellow-400 flex items-center gap-2">
+                        <i class="fa-solid fa-street-view text-sm"></i>
+                        <span id="roadviewTitle">타임슬립 거리뷰 탐험</span>
+                    </span>
+                    <button onclick="closeRoadview()" class="text-slate-400 hover:text-white transition-colors bg-slate-700/50 hover:bg-slate-700 p-1 rounded-lg">
+                        <i class="fa-solid fa-xmark px-1.5 py-0.5"></i>
+                    </button>
+                </div>
+                
+                <!-- 하이브리드 컨텐츠 스플릿 바디 (과거 아카이브 vs 현재 로드뷰) -->
+                <div class="flex-1 flex flex-col sm:flex-row overflow-hidden bg-slate-900">
+                    
+                    <!-- [Then] 과거 사진 아카이브 뷰어 (현재 테마가 아닐 때만 렌더링되거나 활성화됨) -->
+                    <div id="pastPhotoView" class="flex-1 border-b sm:border-b-0 sm:border-r border-slate-800 flex flex-col justify-center items-center p-4 bg-slate-950 relative overflow-hidden transition-all duration-300">
+                        <div class="absolute top-2 left-2 bg-rose-600/90 text-white text-[10px] font-black px-2 py-0.5 rounded-full z-10 shadow-md">
+                            THEN (그 시절 과거 모습)
+                        </div>
+                        
+                        <!-- 실제 흑백/세피아 감성의 역사 사진 프레임 -->
+                        <div class="w-full max-w-xs bg-white p-3 pb-8 rounded shadow-2xl transform rotate-1 border border-slate-200 text-slate-800">
+                            <div class="w-full h-40 bg-slate-200 overflow-hidden relative rounded border border-slate-100 flex items-center justify-center">
+                                <img id="pastTargetImage" src="" alt="과거 추억 사진" class="w-full h-full object-cover hidden">
+                                <!-- 사진이 없을 때 대체 표시되는 일러스트/아이콘 -->
+                                <div id="pastImagePlaceholder" class="flex flex-col items-center text-slate-400 p-4 text-center">
+                                    <i class="fa-solid fa-camera-retro text-3xl mb-2 text-slate-500 animate-bounce"></i>
+                                    <span class="text-xs font-bold text-slate-700">추억의 아날로그 사진</span>
+                                    <p class="text-[10px] text-slate-500 mt-1 leading-normal">등록된 옛날 사진이 없습니다. 사용자의 생생한 사진 제보를 기다립니다!</p>
+                                </div>
+                            </div>
+                            <div class="mt-3 text-center">
+                                <span id="pastPhotoCaption" class="font-serif text-xs font-bold text-slate-700 italic tracking-wider">세월의 한 조각</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- [Now] 실시간 현대 로드뷰 뷰어 -->
+                    <div class="flex-1 relative bg-slate-900 flex flex-col">
+                        <div class="absolute top-2 left-2 bg-blue-600/90 text-white text-[10px] font-black px-2 py-0.5 rounded-full z-20 shadow-md">
+                            NOW (오늘날의 현재 모습)
+                        </div>
+                        <div id="roadview" class="w-full h-full time-transition map-current"></div>
+                    </div>
+                    
+                </div>
+            </div>
+
+            <!-- 지도 위 플로팅 툴팁 (추억 묻기 가이드) -->
+            <div class="absolute bottom-6 left-6 bg-slate-900/95 text-white border border-slate-700 p-4 rounded-2xl shadow-2xl z-20 max-w-xs backdrop-blur-sm">
+                <h4 class="text-xs font-extrabold text-yellow-400 flex items-center gap-1.5">
+                    <i class="fa-solid fa-thumbtack"></i> 지도 클릭으로 타임캡슐 묻기!
+                </h4>
+                <p class="text-[11px] text-slate-300 mt-1 leading-normal">
+                    지도의 아무 곳이나 클릭해 보세요! 그 위치에 나만의 특별한 추억 연도와 사연을 기록해 타임캡슐을 표시할 수 있습니다.
+                </p>
+            </div>
+        </main>
+    </div>
+
+    <!-- 타임캡슐 등록 모달 팝업 (기능 3 입력창 - 이미지 연동 업그레이드) -->
+    <div id="capsuleModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 hidden p-4">
+        <div class="bg-slate-800 border border-slate-700 rounded-3xl p-6 w-full max-w-md shadow-2xl">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-black text-yellow-400 flex items-center gap-2">
+                    <i class="fa-solid fa-box-archive"></i> 새로운 타임캡슐 묻기
+                </h3>
+                <button onclick="closeCapsuleModal()" class="text-slate-400 hover:text-white transition-colors">
+                    <i class="fa-solid fa-xmark text-xl"></i>
+                </button>
+            </div>
+            
+            <div class="space-y-4">
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">언제의 추억인가요?</label>
+                        <select id="capsuleYear" class="w-full bg-slate-900 text-slate-100 p-2 rounded-xl border border-slate-600 focus:outline-none focus:border-yellow-400 text-xs">
+                            <option value="1970">1970년대 (장발 감성)</option>
+                            <option value="1990">1990년대 (삐삐 감성)</option>
+                            <option value="2000">2000년대 (싸이월드 감성)</option>
+                            <option value="2026">현재 (스마트 라이프)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">추억 장소 이름</label>
+                        <input type="text" id="capsuleTitle" placeholder="예: 우리들의 아지트 오락실" 
+                               class="w-full bg-slate-900 text-slate-100 p-2 rounded-xl border border-slate-600 focus:outline-none focus:border-yellow-400 text-xs">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">추억의 옛날 사진 URL (선택)</label>
+                    <input type="url" id="capsulePhoto" placeholder="https://... 이미지 웹 주소를 복사해 넣어보세요" 
+                           class="w-full bg-slate-900 text-slate-100 p-2 rounded-xl border border-slate-600 focus:outline-none focus:border-yellow-400 text-xs">
+                    <p class="text-[9px] text-slate-500 mt-1">인터넷상의 이미지 주소(.jpg, .png)를 등록하면 거리뷰에서 함께 감상 가능!</p>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">그곳에 서린 사연</label>
+                    <textarea id="capsuleDesc" rows="3" placeholder="예: 이곳에서 친구들과 동전을 모아 테트리스를 끝판왕까지 깼던 소중한 추억이 깃들어 있습니다."
+                              class="w-full bg-slate-900 text-slate-100 p-2.5 rounded-xl border border-slate-600 focus:outline-none focus:border-yellow-400 text-xs resize-none"></textarea>
+                </div>
+                <button onclick="saveCapsule()" class="w-full bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-bold py-3 rounded-xl text-sm transition-all shadow-lg flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-file-signature"></i> 타임캡슐 깊이 묻기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 커스텀 토스트 알림 메시지 영역 -->
+    <div id="toastContainer" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none"></div>
+
+    <script>
+        // 전역 변수 선언
+        let map; // 카카오 지도 객체
+        let roadview; // 카카오 로드뷰 객체
+        let roadviewClient; // 카카오 로드뷰 지원 서비스 객체
+        let placeSearchService; // 카카오 검색 서비스 객체
+        let markers = []; // 일반 검색 마커 배열
+        let eraMarkers = []; // 연도별 고유 역사 포인트 마커 배열
+        let capsuleMarkers = []; // 유저 등록 타임캡슐 마커 배열
+        let currentCategory = 'FD6'; // 음식점 기본 선택
+        let currentEra = 'present'; // 기본 연도는 '현재'
+        let selectedCoordsForCapsule = null; // 타임캡슐을 지정하기 위해 마우스 클릭한 임시 좌표
+        let isMapInitialized = false; // 카카오 지도 초기화 여부 플래그
+
+        // 로컬 가상 타임캡슐 저장소 - 실제 과거 역사적 느낌의 풍부한 사진 소스 매핑 추가!
+        let memoryCapsules = [
+            { id: 1, year: '1990', title: '신촌 독수리 다방 앞', desc: '이곳에서 삐삐 번호 맞춰두고 미팅 약속을 엄청나게 기다렸던 낭만의 신촌 골목길 성지입니다.', lat: 37.5587, lng: 126.9365, photo: 'https://images.unsplash.com/photo-1542204172-e70528091f50?auto=format&fit=crop&w=600&q=80' },
+            { id: 2, year: '1970', title: '명동 성당 초입 골목길', desc: '청년들의 해방구이자 통기타 소리가 멈추지 않던 70년대 젊음과 낭만의 명소였습니다.', lat: 37.5635, lng: 126.9850, photo: 'https://images.unsplash.com/photo-1507608869274-d3177c8bb4c7?auto=format&fit=crop&w=600&q=80' },
+            { id: 3, year: '2000', title: '동대문 밀리오레 앞 무대', desc: 'DDR 댄스 경연 대회와 길거리 댄서들의 뜨거운 열정으로 잠들지 않던 밀레니엄 Y2K 메카입니다.', lat: 37.5678, lng: 127.0078, photo: 'https://images.unsplash.com/photo-1538481199705-c710c4e965fc?auto=format&fit=crop&w=600&q=80' }
+        ];
+
+        // 시대별 역사적인 시간 여행 스팟 데이터 + 실제 고풍스러운 역사 연동 사진 추가!
+        const eraSpots = {
+            '1970': [
+                { title: "🎬 1970년대 명동 극장가", desc: "고교 얄개 시리즈와 청춘 영화로 남녀노소 극장가가 매일 호황을 이루던 은막의 중심지입니다.", lat: 37.5630, lng: 126.9855, photo: 'https://images.unsplash.com/photo-1509281373149-e957c6296406?auto=format&fit=crop&w=600&q=80' },
+                { title: "🚃 1974년 서울 지하철 1호선 개통", desc: "종로선(청량리~서울역) 개통으로 서울 전역이 전철 생활권으로 묶인 거대 대중교통 역사 개막일입니다.", lat: 37.5714, lng: 126.9918, photo: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=600&q=80' }
+            ],
+            '1990': [
+                { title: "🎮 1990년대 대형 오락실 열풍", desc: "스트리트 파이터, 철권, 테트리스, DDR 발판이 방과 후 청춘들을 불태우던 그때 그 골목 대피소입니다.", lat: 37.5582, lng: 126.9370, photo: 'https://images.unsplash.com/photo-1531525645387-7f14be1bdbbd?auto=format&fit=crop&w=600&q=80' },
+                { title: "🏬 1990년대 압구정 로데오거리", desc: "삐삐와 오렌지족, 독특한 힙합 패션과 젊은 독립 문화가 꿈틀대던 트렌디한 압구정 심장부였습니다.", lat: 37.5265, lng: 127.0385, photo: 'https://images.unsplash.com/photo-1542204172-e70528091f50?auto=format&fit=crop&w=600&q=80' }
+            ],
+            '2000': [
+                { title: "⚽ 2002년 시청광장 붉은악마", desc: "온 나라가 붉은 셔츠를 맞춰 입고 한마음으로 '대~한민국'을 연호하던 기적 같은 뜨거운 역사의 현장.", lat: 37.5665, lng: 126.9780, photo: 'https://images.unsplash.com/photo-1517604931442-7e0c8ed2963c?auto=format&fit=crop&w=600&q=80' },
+                { title: "💻 2000년대 동네 PC방 스타 대란", desc: "쌈장과 요환이의 임팩트! 스타크래프트 리그와 밤샘 길드전으로 짜릿하던 밀레니엄 청춘 아지트.", lat: 37.5545, lng: 126.9220, photo: 'https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=600&q=80' }
+            ],
+            'present': [
+                { title: "🛸 2026년 첨단 스마트 시티", desc: "모바일 네트워크와 인공지능이 융합된 완전 초연결 라이프를 대변하는 첨단 허브.", lat: 37.5668, lng: 126.9786, photo: 'https://images.unsplash.com/photo-1506157786151-b8491531f063?auto=format&fit=crop&w=600&q=80' }
+            ]
+        };
+
+        // 시대별 정보 소개 내용
+        const eraInformations = {
+            '1970': {
+                icon: '⏳',
+                title: '1970년대: 통기타와 청년 문화',
+                desc: '흑백 TV와 통기타, 청바지, 생맥주로 요약되는 낭만의 시대. 서울 중심가가 개발되던 활기 넘치는 시대로 시간 여행을 떠납니다. 지도와 로드뷰에 흑백 필터가 적용됩니다.'
+            },
+            '1990': {
+                icon: '📼',
+                title: '1990년대: 레트로 가요와 세기말 감성',
+                desc: '삐삐, 공중전화 박스, 카세트 테이프, 서태지와 아이들의 등장! 가요 톱10 노래가 거리마다 가득했던 가장 풍요로운 감성의 시절입니다. 아날로그 세피아 필터가 켜집니다.'
+            },
+            '2000': {
+                icon: '💾',
+                title: '2000년대: Y2K 밀레니엄 & 미니홈피',
+                desc: '2002 월드컵의 거리 응원 열기와 싸이월드 도토리 붐, 가로본능 폰까지 디지털과 폴더가 융합되었던 파란만장한 시절입니다. 비비드 네온 감성이 켜집니다.'
+            },
+            'present': {
+                icon: '📱',
+                title: '현재: 스마트 라이프 & 초연결 시대',
+                desc: '원하는 장소를 자유롭게 검색하고 현재 지도 기반의 정확한 교통 및 먹거리 랜드마크 정보를 탐색할 수 있는 첨단 현대식 지도 모드입니다.'
+            }
+        };
+
+        // 아이프레임 친화적인 커스텀 토스트 알림 기능
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+            const toast = document.createElement('div');
+            
+            let bgClass = 'bg-slate-800 border-slate-700';
+            if (type === 'error') bgClass = 'bg-red-900 border-red-800 text-red-100';
+            if (type === 'success') bgClass = 'bg-emerald-900 border-emerald-800 text-emerald-100';
+            
+            toast.className = `flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold shadow-2xl transition-all duration-300 transform translate-y-2 opacity-0 pointer-events-auto ${bgClass}`;
+            toast.innerHTML = `
+                <i class="fa-solid ${type === 'error' ? 'fa-triangle-exclamation' : type === 'success' ? 'fa-circle-check' : 'fa-circle-info'}"></i>
+                <span>${message}</span>
+            `;
+            
+            container.appendChild(toast);
+            
+            // 트리거 애니메이션 효과 적용
+            setTimeout(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            }, 10);
+
+            // 3초 후 삭제 처리
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => {
+                    toast.remove();
+                }, 300);
+            }, 3000);
+        }
+
+        // 카카오 API 로드가 정상 동작하는 타이밍(window.onload)에 지도를 안전하게 초기화합니다
+        window.onload = function() {
+            if (typeof kakao !== 'undefined' && kakao.maps) {
+                // 비동기 SDK 로드가 완료될 때까지 보증하기 위해 load 콜백 내부에서 전체 라이프사이클을 가동합니다.
+                kakao.maps.load(function() {
+                    initMap();
+                });
+            } else {
+                showToast("카카오 지도 라이브러리를 정상적으로 가져오지 못했습니다. 네트워크와 Key 설정을 확인하세요.", "error");
+            }
+        };
+
+        // 지도 초기화 함수
+        function initMap() {
+            const mapContainer = document.getElementById('map');
+            const defaultOptions = {
+                center: new kakao.maps.LatLng(37.566826, 126.9786567), // 기본 서울시청 기준 중심좌표
+                level: 5 // 지도 줌 레벨
+            };
+
+            // 지도 및 카테고리 검색 서비스 인스턴스 생성
+            map = new kakao.maps.Map(mapContainer, defaultOptions);
+            placeSearchService = new kakao.maps.services.Places();
+
+            // [로드뷰 연동] 카카오 로드뷰 컨테이너 및 인스턴스 초기화
+            const rvContainer = document.getElementById('roadview');
+            roadview = new kakao.maps.Roadview(rvContainer);
+            roadviewClient = new kakao.maps.RoadviewClient();
+
+            isMapInitialized = true; // 지도 정상 초기화 플래그 변경
+
+            // Geolocation 현재 위치 설정
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(function(position) {
+                    const lat = position.coords.latitude;
+                    const lon = position.coords.longitude;
+                    const currentPos = new kakao.maps.LatLng(lat, lon);
+                    
+                    map.setCenter(currentPos);
+                    
+                    // 내 현재 위치에 귀여운 커스텀 아이콘 마커 남기기
+                    const currentMarker = new kakao.maps.Marker({
+                        position: currentPos,
+                        map: map
+                    });
+                    
+                }, function(error) {
+                    console.warn("위치 정보 활용 동의가 거부되어 기본 위치로 세팅되었습니다.");
+                });
+            }
+
+            // 지도 클릭 이벤트 리스너 추가 (기능 3: 타임캡슐 묻기 연동)
+            kakao.maps.event.addListener(map, 'click', function(mouseEvent) {
+                selectedCoordsForCapsule = mouseEvent.latLng;
+                openCapsuleModal();
+            });
+
+            // 지도 초기화가 끝난 이 시점부터 안전하게 카카오 API 생성자를 참조하는 오버레이 및 마커 그리기
+            renderEraSpots();
+            renderCapsuleListAndMarkers();
+            
+            // 초기 탭 검색 결과 자동 수행
+            switchTab(currentCategory);
+        }
+
+        // ==========================================
+        // [하이브리드 로드뷰 연동] 특정 좌표에서 로드뷰 로드 및 과거 사진 매핑
+        // ==========================================
+        function loadRoadview(lat, lng, placeName = "지정된 좌표", customPhotoUrl = null) {
+            if (!isMapInitialized || !roadviewClient) return;
+
+            const position = new kakao.maps.LatLng(lat, lng);
+
+            // 입력 위치 반경 50m 내에서 로드뷰 panoId 검색
+            roadviewClient.getNearestPanoId(position, 50, function(panoId) {
+                if (panoId) {
+                    // 패널 노출 처리
+                    document.getElementById('roadviewWrapper').classList.remove('hidden');
+                    document.getElementById('roadviewTitle').innerText = `${placeName} - 타임슬립 거리뷰`;
+                    
+                    // 로드뷰에 해당 panoId 및 좌표 로드
+                    roadview.setPanoId(panoId, position);
+                    
+                    // 로드뷰에 핀(커스텀 타깃 마커) 꽂기
+                    const rMarker = new kakao.maps.RoadviewMarker({
+                        position: position,
+                        map: roadview
+                    });
+
+                    // ------------------------------------------
+                    // [핵심] 과거 사진 아카이브 데이터 세팅 (Then & Now 매칭)
+                    // ------------------------------------------
+                    const pastPhotoView = document.getElementById('pastPhotoView');
+                    const pastTargetImage = document.getElementById('pastTargetImage');
+                    const pastImagePlaceholder = document.getElementById('pastImagePlaceholder');
+                    const pastPhotoCaption = document.getElementById('pastPhotoCaption');
+
+                    // 1) 현재 테마일 때는 과거 사진관 스플릿 패널을 닫고 풀 로드뷰를 지원
+                    if (currentEra === 'present') {
+                        pastPhotoView.classList.add('hidden');
+                    } else {
+                        pastPhotoView.classList.remove('hidden');
+                        
+                        // 2) 등록된 전용 이미지 또는 가상 히스토리 이미지 탐색
+                        let targetPhoto = customPhotoUrl;
+                        
+                        if (!targetPhoto) {
+                            // 예약된 시대별 역사 포인트와 매칭이 되는지 확인
+                            const eraList = eraSpots[currentEra] || [];
+                            const matchedSpot = eraList.find(s => Math.abs(s.lat - lat) < 0.005 && Math.abs(s.lng - lng) < 0.005);
+                            if (matchedSpot && matchedSpot.photo) {
+                                targetPhoto = matchedSpot.photo;
+                            }
+                        }
+
+                        if (!targetPhoto) {
+                            // 예약된 타임캡슐 저장물과 매칭이 되는지 확인
+                            const matchedCapsule = memoryCapsules.find(c => Math.abs(c.lat - lat) < 0.005 && Math.abs(c.lng - lng) < 0.005);
+                            if (matchedCapsule && matchedCapsule.photo) {
+                                targetPhoto = matchedCapsule.photo;
+                            }
+                        }
+
+                        // 3) UI 바인딩 분기 처리
+                        if (targetPhoto) {
+                            pastTargetImage.src = targetPhoto;
+                            pastTargetImage.classList.remove('hidden');
+                            pastImagePlaceholder.classList.add('hidden');
+                            pastPhotoCaption.innerText = `🎞️ ${placeName} (${currentEra}년대경 모습)`;
+                        } else {
+                            // 과거 사진 데이터가 없을 때의 디폴트 팁 처리
+                            pastTargetImage.classList.add('hidden');
+                            pastImagePlaceholder.classList.remove('hidden');
+                            pastPhotoCaption.innerText = `🔍 세월의 복원 대기중`;
+                        }
+                    }
+
+                    showToast("타임슬립 하이브리드 로드뷰가 열렸습니다! 🕶️", "success");
+                    
+                    // 리아웃 조율 트리거
+                    map.relayout();
+                    roadview.relayout();
+                } else {
+                    showToast("선택하신 좌표 주변에는 제공되는 로드뷰 도로망이 없습니다.", "error");
+                }
+            });
+        }
+
+        // 거리뷰 패널 닫기 함수
+        function closeRoadview() {
+            document.getElementById('roadviewWrapper').classList.add('hidden');
+            if (map) map.relayout();
+        }
+
+        // ==========================================
+        // [기능 1] 타임슬립 연도 전환 기능 구현
+        // ==========================================
+        function changeEra(era) {
+            if (!isMapInitialized) return;
+
+            currentEra = era;
+            const mapContainer = document.getElementById('map');
+            const roadviewContainer = document.getElementById('roadview');
+            const pastPhotoView = document.getElementById('pastPhotoView');
+            
+            // 모든 연도 버튼 비활성화 스타일 초기화
+            document.querySelectorAll('.era-btn').forEach(btn => {
+                btn.className = "era-btn px-4 py-2 rounded-xl text-sm font-bold transition-all duration-300 text-slate-400 hover:text-white";
+            });
+
+            // 지도 및 로드뷰 특수 필터 클래스 초기화 및 동시 업데이트
+            mapContainer.className = "flex-1 h-full time-transition";
+            if (roadviewContainer) {
+                roadviewContainer.className = "w-full h-full time-transition";
+            }
+            
+            let btnId = '';
+            let filterClass = 'map-current';
+
+            if (era === '1970') {
+                filterClass = 'map-retro-1970';
+                btnId = 'btnEra1970';
+            } else if (era === '1990') {
+                filterClass = 'map-retro-1990';
+                btnId = 'btnEra1990';
+            } else if (era === '2000') {
+                filterClass = 'map-retro-2000';
+                btnId = 'btnEra2000';
+            } else {
+                filterClass = 'map-current';
+                btnId = 'btnEraPresent';
+            }
+
+            // 지도와 로드뷰에 타임슬립 필터 적용
+            mapContainer.classList.add(filterClass);
+            if (roadviewContainer) {
+                roadviewContainer.classList.add(filterClass);
+            }
+
+            // 거리뷰 스플릿 윈도우 동적 대응
+            if (pastPhotoView) {
+                if (era === 'present') {
+                    pastPhotoView.classList.add('hidden');
+                } else if (!document.getElementById('roadviewWrapper').classList.contains('hidden')) {
+                    pastPhotoView.classList.remove('hidden');
+                }
+            }
+
+            // 선택 버튼 노랑 강조 표시
+            const activeBtn = document.getElementById(btnId);
+            if (activeBtn) {
+                activeBtn.className = "era-btn px-4 py-2 rounded-xl text-sm font-bold transition-all duration-300 bg-yellow-400 text-slate-900 shadow-md";
+            }
+
+            // 시대 소개글 변경 업데이트
+            const info = eraInformations[era];
+            document.getElementById('infoEraIcon').innerText = info.icon;
+            document.getElementById('infoEraTitle').innerText = info.title;
+            document.getElementById('infoEraDesc').innerText = info.desc;
+
+            // [기능 2] 선택 시대 전용 마커 새로 렌더링하기
+            renderEraSpots();
+            showToast(`${era === 'present' ? '현재 스마트 라이프' : era + '년대'} 모드로 시간이동했습니다!`, 'success');
+        }
+
+        // ==========================================
+        // [기능 2] 시대별 역사 시간여행 포인트 렌더링
+        // ==========================================
+        function renderEraSpots() {
+            if (!isMapInitialized) return;
+
+            // 기존 시대 스팟 마커 전부 제거
+            clearMarkers(eraMarkers);
+
+            const spots = eraSpots[currentEra] || [];
+            
+            spots.forEach(spot => {
+                const position = new kakao.maps.LatLng(spot.lat, spot.lng);
+                
+                // 황금색 별빛 마커 이미지 생성
+                const markerImageSrc = 'https://t1.daumcdn.net/localimg/localimages/07/mapapidoc/markerStar.png';
+                const imageSize = new kakao.maps.Size(24, 35); 
+                const markerImage = new kakao.maps.MarkerImage(markerImageSrc, imageSize);
+
+                const marker = new kakao.maps.Marker({
+                    position: position,
+                    image: markerImage,
+                    map: map
+                });
+
+                // 마커 클릭 시 역사 사실 및 [하이브리드 거리뷰 버튼]이 탑재된 말풍선 표시
+                const infowindow = new kakao.maps.InfoWindow({
+                    content: `
+                        <div class="p-3 text-slate-800" style="width:250px;">
+                            <h5 class="font-bold text-xs text-indigo-700">${spot.title}</h5>
+                            <p class="text-[11px] mt-1 text-slate-600 leading-normal mb-2">${spot.desc}</p>
+                            <div class="flex items-center justify-between">
+                                <span class="text-[9px] bg-slate-100 px-1 py-0.5 rounded border font-mono">${spot.lat.toFixed(3)}, ${spot.lng.toFixed(3)}</span>
+                                <button onclick="loadRoadview(${spot.lat}, ${spot.lng}, '${spot.title}', '${spot.photo}')" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] px-2 py-1 rounded transition-all">
+                                    <i class="fa-solid fa-street-view"></i> 타임슬립 거리뷰
+                                </button>
+                            </div>
+                        </div>
+                    `,
+                    removable: true
+                });
+
+                kakao.maps.event.addListener(marker, 'click', function() {
+                    infowindow.open(map, marker);
+                });
+
+                eraMarkers.push(marker);
+            });
+        }
+
+        // ==========================================
+        // [기능 3] 타임캡슐 생성 및 리스트 관리
+        // ==========================================
+        function openCapsuleModal() {
+            document.getElementById('capsuleModal').classList.remove('hidden');
+            document.getElementById('capsuleTitle').value = '';
+            document.getElementById('capsuleDesc').value = '';
+            document.getElementById('capsulePhoto').value = '';
+        }
+
+        function closeCapsuleModal() {
+            document.getElementById('capsuleModal').classList.add('hidden');
+            selectedCoordsForCapsule = null;
+        }
+
+        // 사용자가 적은 새 캡슐을 메모리에 세이브하고 지도에 마크하기
+        function saveCapsule() {
+            const year = document.getElementById('capsuleYear').value;
+            const title = document.getElementById('capsuleTitle').value.trim();
+            const desc = document.getElementById('capsuleDesc').value.trim();
+            const photo = document.getElementById('capsulePhoto').value.trim();
+
+            if (!title || !desc) {
+                showToast("제목과 사연을 기재해주셔야 캡슐을 안전하게 묻을 수 있어요! 📝", "error");
+                return;
+            }
+
+            // 클릭 좌표가 존재하지 않을 시 현재 지도 중심점에 배치
+            const lat = selectedCoordsForCapsule ? selectedCoordsForCapsule.getLat() : map.getCenter().getLat();
+            const lng = selectedCoordsForCapsule ? selectedCoordsForCapsule.getLng() : map.getCenter().getLng();
+
+            const newCapsule = {
+                id: Date.now(),
+                year: year,
+                title: title,
+                desc: desc,
+                lat: lat,
+                lng: lng,
+                photo: photo || null // 직접 링크한 추억 이미지
+            };
+
+            // 메모리 저장소에 추가
+            memoryCapsules.unshift(newCapsule);
+
+            // 입력 폼 초기화 및 닫기
+            closeCapsuleModal();
+
+            // 리스트 UI 및 맵 오버레이 재렌더링
+            renderCapsuleListAndMarkers();
+
+            // 묻은 장소로 지도를 이동
+            const flyTo = new kakao.maps.LatLng(lat, lng);
+            map.panTo(flyTo);
+
+            // 성공 안내 메시지 토스트 오버레이
+            showToast(`✨ 성공! ${year}년대 타임슬립 지도 공간에 타임캡슐을 묻었습니다.`, 'success');
+        }
+
+        // 타임캡슐 마커 및 왼쪽 사이드바 목록 갱신 렌더링
+        function renderCapsuleListAndMarkers() {
+            if (!isMapInitialized) return;
+
+            // 맵 위의 기존 타임캡슐 마커 정리
+            clearMarkers(capsuleMarkers);
+
+            const listContainer = document.getElementById('capsuleList');
+            listContainer.innerHTML = '';
+
+            if (memoryCapsules.length === 0) {
+                listContainer.innerHTML = `<p class="text-xs text-slate-500 text-center py-4">아직 묻은 타임캡슐이 없습니다.</p>`;
+                return;
+            }
+
+            memoryCapsules.forEach(capsule => {
+                const position = new kakao.maps.LatLng(capsule.lat, capsule.lng);
+
+                // 분홍색 예쁜 타임캡슐 전용 마커 이미지 생성
+                const markerImageSrc = 'https://t1.daumcdn.net/localimg/localimages/07/mapapidoc/marker_red.png';
+                const imageSize = new kakao.maps.Size(30, 32); 
+                const markerImage = new kakao.maps.MarkerImage(markerImageSrc, imageSize);
+
+                const marker = new kakao.maps.Marker({
+                    position: position,
+                    image: markerImage,
+                    map: map
+                });
+
+                // 마커 클릭 상세설명 및 하이브리드 로드뷰 버튼 연동
+                const infowindow = new kakao.maps.InfoWindow({
+                    content: `
+                        <div class="p-3 text-slate-800" style="width:230px;">
+                            <span class="bg-red-100 text-red-600 font-bold px-2 py-0.5 rounded text-[9px] mb-1 inline-block">⏳ ${capsule.year}년대 타임캡슐</span>
+                            <h5 class="font-extrabold text-sm text-slate-900">${capsule.title}</h5>
+                            <p class="text-[11px] mt-1 text-slate-600 leading-normal mb-2.5">${capsule.desc}</p>
+                            <button onclick="loadRoadview(${capsule.lat}, ${capsule.lng}, '${capsule.title}', ${capsule.photo ? `'${capsule.photo}'` : 'null'})" class="w-full bg-red-500 hover:bg-red-600 text-white font-bold text-[10px] py-1 rounded transition-all flex items-center justify-center gap-1">
+                                <i class="fa-solid fa-street-view"></i> 이 추억의 하이브리드 거리뷰
+                            </button>
+                        </div>
+                    `,
+                    removable: true
+                });
+
+                kakao.maps.event.addListener(marker, 'click', function() {
+                    infowindow.open(map, marker);
+                });
+
+                capsuleMarkers.push(marker);
+
+                // 왼쪽 사이드바에 표시할 캡슐 아이템 엘리먼트 빌딩
+                const capsuleItem = document.createElement('div');
+                capsuleItem.className = 'p-3.5 bg-slate-900 hover:bg-slate-850 rounded-xl border border-slate-700 cursor-pointer transition-all hover:border-yellow-400';
+                
+                // 이미지 첨부 여부에 따른 배지 분기
+                const photoBadge = capsule.photo ? `<span class="text-[9px] bg-emerald-900/80 text-emerald-300 border border-emerald-700 px-1.5 py-0.5 rounded-full"><i class="fa-solid fa-image"></i> 사진 첨부됨</span>` : '';
+
+                capsuleItem.innerHTML = `
+                    <div class="flex justify-between items-start gap-2 mb-1">
+                        <span class="text-[10px] bg-yellow-400 text-slate-950 px-2 py-0.5 rounded font-black shrink-0">${capsule.year}년</span>
+                        <h5 class="text-xs font-bold text-slate-200 truncate flex-1">${capsule.title}</h5>
+                        <button onclick="deleteCapsule(${capsule.id}, event)" class="text-slate-500 hover:text-red-400 text-xs transition-colors shrink-0 pl-1">
+                            <i class="fa-solid fa-trash-can"></i>
+                        </button>
+                    </div>
+                    <p class="text-[11px] text-slate-400 line-clamp-1 leading-relaxed mt-1">${capsule.desc}</p>
+                    <div class="flex justify-between items-center mt-2.5">
+                        ${photoBadge}
+                        <button onclick="event.stopPropagation(); loadRoadview(${capsule.lat}, ${capsule.lng}, '${capsule.title}', ${capsule.photo ? `'${capsule.photo}'` : 'null'})" class="text-[10px] bg-slate-800 hover:bg-slate-750 text-yellow-400 font-bold px-2.5 py-1 rounded border border-slate-700 flex items-center gap-1 ml-auto">
+                            <i class="fa-solid fa-street-view"></i> 거리뷰 보기
+                        </button>
+                    </div>
+                `;
+
+                // 클릭 시 해당 타임캡슐 좌표로 지도 순간 이동 및 정보창 띄우기
+                capsuleItem.onclick = function() {
+                    map.setCenter(position);
+                    map.setLevel(3);
+                    infowindow.open(map, marker);
+                };
+
+                listContainer.appendChild(capsuleItem);
+            });
+        }
+
+        // 타임캡슐 파기(삭제) 기능
+        function deleteCapsule(id, event) {
+            event.stopPropagation(); // 이벤트 전파 중지 (부모클릭 차단)
+            memoryCapsules = memoryCapsules.filter(item => item.id !== id);
+            renderCapsuleListAndMarkers();
+            showToast("선택하신 타임캡슐을 지도에서 해제하였습니다.", "info");
+        }
+
+        // ==========================================
+        // [카테고리 탭 전환 및 키워드 검색 통합]
+        // ==========================================
+        function switchTab(categoryCode) {
+            if (!isMapInitialized) return;
+
+            currentCategory = categoryCode;
+
+            const tabFood = document.getElementById('tabFood');
+            const tabPlay = document.getElementById('tabPlay');
+
+            // 탭 스타일 액티브 가시성 컨트롤
+            if (categoryCode === 'FD6') {
+                tabFood.className = "flex-1 py-3 text-center text-sm font-bold border-b-2 border-yellow-400 text-yellow-400 transition-all flex items-center justify-center gap-2";
+                tabPlay.className = "flex-1 py-3 text-center text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all flex items-center justify-center gap-2";
+            } else {
+                tabFood.className = "flex-1 py-3 text-center text-sm font-bold border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition-all flex items-center justify-center gap-2";
+                tabPlay.className = "flex-1 py-3 text-center text-sm font-bold border-b-2 border-yellow-400 text-yellow-400 transition-all flex items-center justify-center gap-2";
+            }
+
+            // 기존 검색 마커와 결과 비우기
+            removeMarkers();
+            
+            // 카카오맵 카테고리 검색 수행
+            if (placeSearchService) {
+                placeSearchService.categorySearch(categoryCode, placesSearchCB, {
+                    useMapBounds: true // 지도의 현재 반경 기준 검색 활성화
+                });
+            }
+        }
+
+        // 일반 키워드 텍스트 검색 함수
+        function searchPlaces() {
+            if (!isMapInitialized) return;
+
+            const keyword = document.getElementById('keywordInput').value.trim();
+
+            if (!keyword) {
+                showToast('검색할 키워드를 입력해 주세요!', 'error');
+                return false;
+            }
+
+            // 검색 전 다른 마커 초기화
+            removeMarkers();
+
+            // 카카오맵 키워드 검색 요청 실행
+            if (placeSearchService) {
+                placeSearchService.keywordSearch(keyword, placesSearchCB);
+            }
+        }
+
+        // 검색 완료 콜백 처리 핸들러
+        function placesSearchCB(data, status, pagination) {
+            const listEl = document.getElementById('resultList');
+            const searchCountEl = document.getElementById('searchCount');
+
+            if (status === kakao.maps.services.Status.OK) {
+                searchCountEl.innerText = data.length;
+                displayPlaces(data);
+            } else if (status === kakao.maps.services.Status.ZERO_RESULT) {
+                searchCountEl.innerText = "0";
+                listEl.innerHTML = `
+                    <div class="text-center py-8 text-slate-500 text-sm">
+                        <i class="fa-solid fa-face-frown text-3xl mb-2 block text-slate-600"></i>
+                        해당 반경 내 검색 결과가 없습니다.
+                    </div>
+                `;
+            } else {
+                showToast('검색 중 알 수 없는 시스템 에러가 발생했습니다.', 'error');
+            }
+        }
+
+        // 검색 결과를 맵과 왼쪽에 렌더링
+        function displayPlaces(places) {
+            const listEl = document.getElementById('resultList');
+            const bounds = new kakao.maps.LatLngBounds();
+            
+            removeMarkers();
+            listEl.innerHTML = '';
+
+            for (let i = 0; i < places.length; i++) {
+                const placePosition = new kakao.maps.LatLng(places[i].y, places[i].x);
+                
+                // 마커 객체화
+                const marker = new kakao.maps.Marker({
+                    position: placePosition,
+                    map: map
+                });
+
+                markers.push(marker);
+                bounds.extend(placePosition);
+
+                // 리스트 아이템 생성
+                const itemEl = document.createElement('div');
+                itemEl.className = 'p-3 bg-slate-900 hover:bg-slate-850 rounded-xl border border-slate-700 cursor-pointer transition-all hover:border-slate-500';
+                
+                // 인포 오버레이 정보 가공
+                const placeName = places[i].place_name;
+                const address = places[i].road_address_name ? places[i].road_address_name : places[i].address_name;
+                const phone = places[i].phone ? places[i].phone : "전화번호 없음";
+
+                itemEl.innerHTML = `
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-start gap-2 min-w-0 flex-1">
+                            <span class="bg-indigo-600 text-white rounded-full w-5 h-5 flex items-center justify-center text-[10px] font-bold shrink-0 mt-0.5">
+                                ${i + 1}
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <h5 class="text-xs font-bold text-slate-200 truncate">${placeName}</h5>
+                                <p class="text-[10px] text-slate-400 mt-1 truncate">${address}</p>
+                                <span class="text-[9px] text-slate-500 block mt-0.5"><i class="fa-solid fa-phone"></i> ${phone}</span>
+                            </div>
+                        </div>
+                        <!-- 리스트 아이템 내부에서 즉시 로드뷰 실행 기능 탑재 -->
+                        <button onclick="event.stopPropagation(); loadRoadview(${places[i].y}, ${places[i].x}, '${placeName}')" class="shrink-0 bg-slate-800 hover:bg-slate-700 text-yellow-400 border border-slate-600 rounded-lg p-2 transition-all flex flex-col items-center justify-center gap-0.5 text-[9px] font-black">
+                            <i class="fa-solid fa-street-view text-xs"></i>
+                            <span>거리뷰</span>
+                        </button>
+                    </div>
+                `;
+
+                // 인포윈도우 활성화
+                const infowindow = new kakao.maps.InfoWindow({
+                    content: `
+                        <div class="p-2.5 text-slate-800" style="width:190px;">
+                            <strong class="text-xs font-extrabold text-indigo-700 block truncate">${placeName}</strong>
+                            <span class="text-[10px] text-slate-500 block mt-0.5 truncate">${address}</span>
+                            <button onclick="loadRoadview(${places[i].y}, ${places[i].x}, '${placeName}')" class="mt-2 w-full bg-slate-850 text-yellow-400 font-bold text-[10px] py-1 rounded flex items-center justify-center gap-1">
+                                <i class="fa-solid fa-street-view"></i> 거리뷰 열기
+                            </button>
+                        </div>
+                    `
+                });
+
+                // 마커 및 리스트 클릭 이벤트 맵핑
+                listEl.appendChild(itemEl);
+            }
+
+            // 지도 경계 셋백 조정
+            map.setBounds(bounds);
+        }
+
+        // 특정 마커 배열 일체 지도에서 해제 처리하는 헬퍼 함수
+        function clearMarkers(markerArray) {
+            for (let i = 0; i < markerArray.length; i++) {
+                markerArray[i].setMap(null);
+            }
+            markerArray.length = 0;
+        }
+
+        // 일반 검색 마커 초기화
+        function removeMarkers() {
+            clearMarkers(markers);
+        }
+    </script>
+</body>
+</html>
